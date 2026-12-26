@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Simulasi Antrean Truk Loading Dock</title>
+<style>
+body{font-family:system-ui,sans-serif;max-width:980px;margin:1.2rem auto;padding:0 1rem;color:#222}
+.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:.5rem 1.5rem}
+label{display:flex;justify-content:space-between;gap:.5rem;align-items:center;font-size:.92rem}
+input{width:5rem}
+table{border-collapse:collapse;width:100%;margin:.8rem 0}td,th{border:1px solid #ccc;padding:.35rem .6rem;text-align:right}th:first-child,td:first-child{text-align:left}th{background:#f0f0f0}
+.cv{display:grid;grid-template-columns:1fr 1fr;gap:.8rem}canvas{width:100%;border:1px solid #ccc;border-radius:6px}
+small{color:#555}@media(max-width:760px){.grid,.cv{grid-template-columns:1fr}}
+</style></head><body>
+<h2>Simulasi Antrean Truk di Loading Dock (Discrete-Event)</h2>
+<p>Kedatangan truk eksponensial, waktu layanan uniform, antrean FIFO. Skenario A dan B memakai deretan truk yang identik (seed sama), hanya jumlah dock yang berbeda.</p>
+<div class="grid" id="ctl"></div>
+<p><button id="run">Jalankan simulasi</button> <button id="reset">Reset (parameter TA-14)</button></p>
+<table id="tbl"></table>
+<div class="cv"><canvas id="c1" width="480" height="300"></canvas><canvas id="c2" width="480" height="300"></canvas></div>
+<p><small>Aplikasi ini memakai pembangkit bilangan acak JavaScript, jadi angka satu run berbeda dari notebook Python (SimPy). Gunakan beberapa seed untuk melihat variasinya. Rata-rata banyak replikasi di notebook: A (3 dock) ≈ 35,6 menit, B (4 dock) ≈ 6,5 menit.</small></p>
+<script>
+const DEF={ia:10,smin:20,smax:40,T:1000,kA:3,kB:4,seed:42};
+const LBL={ia:'Rata-rata selang kedatangan (menit)',smin:'Layanan minimum (menit)',smax:'Layanan maksimum (menit)',T:'Durasi simulasi (menit)',kA:'Dock skenario A',kB:'Dock skenario B',seed:'Seed'};
+const $=id=>document.getElementById(id), P={...DEF};
+for(const k in DEF){const l=document.createElement('label');l.innerHTML=`${LBL[k]} <input id="i${k}" type="number" step="any" min="${k.startsWith('k')?1:0}">`;$('ctl').appendChild(l)}
+function rng(a){return()=>{a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
+function trucks(p){const r=rng(p.seed),o=[];let t=0;while(t<p.T){o.push({a:t,s:p.smin+(p.smax-p.smin)*r()});t+=-p.ia*Math.log(1-r())}return o}
+function sim(tr,k,T){const free=Array(k).fill(0),rec=[];
+ for(const x of tr){let j=0;for(let i=1;i<k;i++)if(free[i]<free[j])j=i;const st=Math.max(x.a,free[j]);free[j]=st+x.s;if(st<T)rec.push({a:x.a,st,f:st+x.s})}
+ const w=rec.map(r=>r.st-r.a),done=rec.filter(r=>r.f<=T),busy=rec.reduce((s,r)=>s+Math.min(r.f,T)-r.st,0),q=[];
+ const arr=tr.map(x=>x.a),stt=tr.map((x,i)=>i<rec.length?rec[i].st:Infinity);
+ for(let t=0;t<=T;t++){let n=0;for(let i=0;i<arr.length&&arr[i]<=t;i++)if(stt[i]>t)n++;q[t]=n}
+ const m=a=>a.reduce((s,v)=>s+v,0)/(a.length||1);
+ return{w,rec,q,mw:m(w),xw:Math.max(...w,0),ms:m(done.map(r=>r.f-r.a)),done:done.length,util:100*busy/(k*T),mq:m(q),qe:q[q.length-1],noW:100*w.filter(v=>v<1).length/(w.length||1),gt30:100*w.filter(v=>v>30).length/(w.length||1)}}
+function bars(cv,A,B){const g=cv.getContext('2d'),W=cv.width,H=cv.height,p=34,bin=10,mx=Math.max(...A.w,...B.w,1),nb=Math.ceil(mx/bin)+1;g.clearRect(0,0,W,H);
+ const h=a=>{const c=Array(nb).fill(0);a.forEach(v=>c[Math.floor(v/bin)]++);return c},ha=h(A.w),hb=h(B.w),top=Math.max(...ha,...hb,1),bw=(W-2*p)/nb;
+ g.font='11px sans-serif';g.fillStyle='#555';g.fillText('Histogram waktu tunggu (bin 10 menit)',p,14);g.fillText('menit →',W-60,H-6);g.fillText(top,4,p);
+ for(let i=0;i<nb;i++){const x=p+i*bw;g.fillStyle='rgba(231,111,81,.75)';g.fillRect(x,H-p-(H-2*p)*ha[i]/top,bw/2-1,(H-2*p)*ha[i]/top);g.fillStyle='rgba(42,157,143,.85)';g.fillRect(x+bw/2,H-p-(H-2*p)*hb[i]/top,bw/2-1,(H-2*p)*hb[i]/top);if(i%3==0){g.fillStyle='#555';g.fillText(i*bin,x,H-p+13)}}
+ g.fillStyle='#e76f51';g.fillText('A',W-50,28);g.fillStyle='#2a9d8f';g.fillText('B',W-30,28)}
+function lines(cv,A,B){const g=cv.getContext('2d'),W=cv.width,H=cv.height,p=34,n=A.q.length,mx=Math.max(...A.q,...B.q,1);g.clearRect(0,0,W,H);g.font='11px sans-serif';g.fillStyle='#555';g.fillText('Panjang antrean terhadap waktu',p,14);g.fillText(mx,4,p);g.fillText('menit →',W-60,H-6);
+ const d=(a,c)=>{g.strokeStyle=c;g.lineWidth=1.6;g.beginPath();a.forEach((v,i)=>{const x=p+(W-2*p)*i/(n-1),y=H-p-(H-2*p)*v/mx;i?g.lineTo(x,y):g.moveTo(x,y)});g.stroke()};d(A.q,'#e76f51');d(B.q,'#2a9d8f')}
+function run(){for(const k in DEF)P[k]=+$('i'+k).value;
+ if(!(P.T>0&&P.ia>0&&P.smax>=P.smin&&P.kA>=1&&P.kB>=1)){$('tbl').innerHTML='<tr><td>Parameter tidak valid</td></tr>';return}
+ const tr=trucks(P),A=sim(tr,P.kA,P.T),B=sim(tr,P.kB,P.T),f=(v,d=2)=>v.toFixed(d),red=A.mw>0?100*(A.mw-B.mw)/A.mw:0;
+ const row=(n,a,b)=>`<tr><td>${n}</td><td>${a}</td><td>${b}</td></tr>`;
+ $('tbl').innerHTML=`<tr><th>Metrik</th><th>A (${P.kA} dock)</th><th>B (${P.kB} dock)</th></tr>`+row('Rata-rata waktu tunggu (menit)',f(A.mw),f(B.mw))+row('Waktu tunggu maksimum (menit)',f(A.xw),f(B.xw))+row('Rata-rata waktu di sistem (menit)',f(A.ms),f(B.ms))+row('Truk selesai dilayani',A.done,B.done)+row('Utilisasi dock (%)',f(A.util),f(B.util))+row('Rata-rata panjang antrean',f(A.mq),f(B.mq))+row('Antrean di akhir simulasi',A.qe,B.qe)+row('Truk menunggu > 30 menit (%)',f(A.gt30,1),f(B.gt30,1))+`<tr><td><b>Penurunan waktu tunggu A→B</b></td><td colspan="2"><b>${f(red,1)}%</b></td></tr>`;
+ bars($('c1'),A,B);lines($('c2'),A,B)}
+function setv(){for(const k in DEF)$('i'+k).value=P[k]}
+$('run').onclick=run;$('reset').onclick=()=>{Object.assign(P,DEF);setv();run()};setv();run();
+</script></body></html>
